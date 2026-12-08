@@ -62,6 +62,9 @@ func (s *Server) Routes() *gin.Engine {
 	s.ComplaintsController.Register(api.Group("/complaints"))
 	s.MediaController.Register(api.Group("/media"))
 	s.NodesController.Register(api.Group("/nodes"))
+	if s.SystemController != nil {
+		s.SystemController.Register(api.Group("/system"))
+	}
 
 	return r
 }

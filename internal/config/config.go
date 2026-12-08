@@ -20,6 +20,7 @@ type Config struct {
 	Session               SessionConfig
 	Mobile                MobileConfig
 	Defaults              DefaultsConfig
+	Update                UpdateConfig
 	OnlineCollectInterval string
 }
 
@@ -94,6 +95,14 @@ type DefaultsConfig struct {
 	CAFile                 string
 }
 
+type UpdateConfig struct {
+	Enabled     bool
+	Repository  string
+	VersionFile string
+	WrapperPath string
+	LogFile     string
+}
+
 func Load() (Config, error) {
 	cfg := Config{
 		HTTP: HTTPConfig{
@@ -158,6 +167,13 @@ func Load() (Config, error) {
 			KeyFile:                getEnv("KEY_FILE", "/opt/corvin-ui/cert/key.pem"),
 			CAFile:                 getEnv("CA_FILE", "/opt/corvin-ui/cert/ca.pem"),
 		},
+		Update: UpdateConfig{
+			Enabled:     getEnvBool("PANEL_UPDATE_ENABLED", true),
+			Repository:  getEnv("PANEL_UPDATE_REPOSITORY", "dimasmir03/corvin-ui"),
+			VersionFile: getEnv("PANEL_UPDATE_VERSION_FILE", "/usr/local/corvin-ui/VERSION"),
+			WrapperPath: getEnv("PANEL_UPDATE_WRAPPER", "/usr/bin/corvin-ui"),
+			LogFile:     getEnv("PANEL_LOG_FILE", "/var/log/corvin-ui/vpnpanel.log"),
+		},
 		OnlineCollectInterval: getEnv("ONLINE_COLLECT_INTERVAL", "30s"),
 	}
 
@@ -196,6 +212,15 @@ func (c Config) Validate() error {
 		}
 		if strings.TrimSpace(c.Mobile.ConnectivityCheckURL) == "" && strings.TrimSpace(c.Mobile.PublicBaseURL) == "" {
 			return fmt.Errorf("MOBILE_PUBLIC_BASE_URL or MOBILE_CONNECTIVITY_CHECK_URL is required when MOBILE_API_ENABLED=true")
+		}
+	}
+	if c.Update.Enabled {
+		parts := strings.Split(c.Update.Repository, "/")
+		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+			return fmt.Errorf("PANEL_UPDATE_REPOSITORY must have owner/repository format")
+		}
+		if c.Update.VersionFile == "" || c.Update.WrapperPath == "" || c.Update.LogFile == "" {
+			return fmt.Errorf("panel update paths must not be empty")
 		}
 	}
 

@@ -29,6 +29,20 @@ func (s PanelController) Register(r *gin.RouterGroup) {
 	r.GET("/users/edit/:id", s.EditUserPage)
 
 	r.GET("/complaints", s.ComplaintsPage)
+	r.GET("/settings", s.SettingsPage)
+	r.GET("/logs", s.LogsPage)
+}
+
+func (s PanelController) SettingsPage(c *gin.Context) {
+	renderTemplate(c, []string{"templates/layout.html", "templates/settings.html"}, map[string]any{
+		"Title": "Settings",
+	})
+}
+
+func (s PanelController) LogsPage(c *gin.Context) {
+	renderTemplate(c, []string{"templates/layout.html", "templates/logs.html"}, map[string]any{
+		"Title": "Logs",
+	})
 }
 
 func renderTemplate(c *gin.Context, files []string, data any) {

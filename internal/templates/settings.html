@@ -1,0 +1,106 @@
+{{define "content"}}
+<div id="settings-app">
+   <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+         <h1 class="mb-1">System settings</h1>
+         <p class="text-muted mb-0">Состояние сервисов и безопасное обновление панели.</p>
+      </div>
+      <button class="btn btn-outline-secondary" @click="refreshAll" :disabled="loading">
+         <i class="bi bi-arrow-clockwise me-1"></i> Обновить статусы
+      </button>
+   </div>
+   <div v-if="message" class="alert" :class="messageType === 'success' ? 'alert-success' : 'alert-danger'">[[ message ]]</div>
+   <div class="row g-3">
+      <div class="col-lg-6">
+         <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+               <strong>RabbitMQ</strong>
+               <span class="badge" :class="rabbit.ready ? 'text-bg-success' : 'text-bg-danger'">[[ rabbit.ready ? "Подключено" : "Ошибка" ]]</span>
+            </div>
+            <div class="card-body">
+               <dl class="row mb-0">
+                  <dt class="col-sm-4">Адрес</dt><dd class="col-sm-8"><code>[[ rabbit.host || "не задан" ]]</code></dd>
+                  <dt class="col-sm-4">Очередь результатов</dt><dd class="col-sm-8"><code>[[ rabbit.result_queue || "—" ]]</code></dd>
+                  <dt class="col-sm-4">Очередь событий</dt><dd class="col-sm-8"><code>[[ rabbit.events_queue || "—" ]]</code></dd>
+                  <dt class="col-sm-4">Последняя проверка</dt><dd class="col-sm-8">[[ formatDate(rabbit.updated_at) ]]</dd>
+               </dl>
+               <div v-if="rabbit.error" class="alert alert-danger mt-3 mb-0"><strong>Причина:</strong> [[ rabbit.error ]]</div>
+            </div>
+         </div>
+      </div>
+      <div class="col-lg-6">
+         <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+               <strong>Обновление панели</strong>
+               <span v-if="update.update_available" class="badge text-bg-warning">Доступно</span>
+               <span v-else class="badge text-bg-success">Актуально</span>
+            </div>
+            <div class="card-body">
+               <dl class="row">
+                  <dt class="col-sm-5">Установлено</dt><dd class="col-sm-7"><code>[[ update.current_version || "неизвестно" ]]</code></dd>
+                  <dt class="col-sm-5">Последний релиз</dt>
+                  <dd class="col-sm-7"><a v-if="update.release_url" :href="update.release_url" target="_blank" rel="noopener">[[ update.latest_version ]]</a><code v-else>[[ update.latest_version || "не проверено" ]]</code></dd>
+                  <dt class="col-sm-5">Проверено</dt><dd class="col-sm-7">[[ formatDate(update.checked_at) ]]</dd>
+               </dl>
+               <div v-if="update.error" class="alert alert-warning">[[ update.error ]]</div>
+               <p class="text-muted small">Проверяются стабильные релизы той же основной версии. Штатный <code>corvin-ui upgrade</code> делает backup БД, проверяет checksum и откатывает бинарник при ошибке readiness-check.</p>
+               <div class="d-flex gap-2">
+                  <button class="btn btn-outline-primary" @click="checkUpdate" :disabled="checking">Проверить обновление</button>
+                  <button class="btn btn-primary" @click="startUpdate" :disabled="updating || !update.update_available || update.scheduled">[[ update.scheduled ? "Обновление запущено" : "Установить обновление" ]]</button>
+               </div>
+            </div>
+         </div>
+      </div>
+   </div>
+</div>
+<script>
+new Vue({
+   el: "#settings-app",
+   delimiters: ["[[", "]]"],
+   data: { rabbit: {}, update: {}, loading: false, checking: false, updating: false, message: "", messageType: "success" },
+   mounted() { this.refreshAll(); },
+   methods: {
+      formatDate(value) { return value ? new Date(value).toLocaleString() : "—"; },
+      errorText(error) {
+         if (error.response && error.response.data) return error.response.data.error || error.response.data.Error || error.message;
+         return error.message;
+      },
+      async refreshAll() {
+         this.loading = true;
+         await Promise.all([this.loadStatus(), this.checkUpdate()]);
+         this.loading = false;
+      },
+      async loadStatus() {
+         try {
+            const response = await axios.get("/api/system/status");
+            this.rabbit = response.data.rabbitmq || {};
+         } catch (error) {
+            this.message = this.errorText(error); this.messageType = "error";
+         }
+      },
+      async checkUpdate() {
+         this.checking = true;
+         try {
+            const response = await axios.get("/api/system/update");
+            this.update = response.data;
+         } catch (error) {
+            if (error.response && error.response.data) this.update = error.response.data;
+            this.message = this.errorText(error); this.messageType = "error";
+         } finally { this.checking = false; }
+      },
+      async startUpdate() {
+         if (!confirm("Создать backup БД и установить " + this.update.latest_version + "? Панель перезапустится.")) return;
+         this.updating = true;
+         try {
+            const response = await axios.post("/api/system/update");
+            this.update = response.data;
+            this.message = "Обновление запущено. Панель перезапустится; ход выполнения виден на странице Logs.";
+            this.messageType = "success";
+         } catch (error) {
+            this.message = this.errorText(error); this.messageType = "error";
+         } finally { this.updating = false; }
+      }
+   }
+});
+</script>
+{{end}}

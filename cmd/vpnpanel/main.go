@@ -131,11 +131,15 @@ func initRabbitMQ(cfg config.Config, settings *repository.SettingsRepo) {
 		caFile,
 	)
 
-	if err != nil && runtime.GOOS != "windows" {
-		logger.Fatalf("Failed to init RabbitMQ producer: %v", err)
+	if err != nil {
+		broker.GlobalProducer = nil
+		broker.MarkUnavailable(err)
+		logger.Error("RabbitMQ producer is unavailable; panel will start in degraded mode", err, "component", "startup", "operation", "rabbitmq_init")
+		return
 	}
 
 	broker.GlobalProducer = p
+	broker.MarkReady()
 }
 
 func envFirst(envValue, settingsValue string) (string, string) {

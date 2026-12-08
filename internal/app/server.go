@@ -38,6 +38,7 @@ type Server struct {
 	MediaController      *handlers.MediaController
 	NodesController      *handlers.NodesController
 	MobileController     *handlers.MobileController
+	SystemController     *handlers.SystemController
 
 	telegramBot      *telegrambot.Bot
 	telegramNotifier *telegrambot.Notifier
@@ -128,6 +129,7 @@ func NewServer(cfg config.Config) (*Server, error) {
 		MediaController:      handlers.NewMediaController(storageRepo),
 		NodesController:      handlers.NewNodesController(nodeService),
 		MobileController:     handlers.NewMobileController(mobileService),
+		SystemController:     handlers.NewSystemController(cfg),
 
 		telegramBot:      tgBot,
 		telegramNotifier: tgNotifier,
@@ -137,6 +139,7 @@ func NewServer(cfg config.Config) (*Server, error) {
 	}
 
 	if broker.GlobalProducer != nil {
+		rabbitConsumersReady := true
 		logger.Info("rabbit consumers starting", "component", "startup", "operation", "rabbit_consumers_start", "events_queue", cfg.RabbitMQ.EventsQueue, "result_queue", cfg.RabbitMQ.ResultQueue)
 		agentEventsConsumer, err := broker.GlobalProducer.StartAgentEventConsumer(
 			cfg.RabbitMQ.EventsExchange,
@@ -149,6 +152,8 @@ func NewServer(cfg config.Config) (*Server, error) {
 			nil,
 		)
 		if err != nil {
+			rabbitConsumersReady = false
+			broker.MarkUnavailable(err)
 			logger.Error("failed to start RabbitMQ agent events consumer", err, "component", "startup", "operation", "rabbit_consumers_start", "exchange", cfg.RabbitMQ.EventsExchange, "queue", cfg.RabbitMQ.EventsQueue, "routing_key", cfg.RabbitMQ.EventsRouting)
 		} else {
 			s.AgentEventsConsumer = agentEventsConsumer
@@ -201,10 +206,15 @@ func NewServer(cfg config.Config) (*Server, error) {
 			},
 		)
 		if err != nil {
+			rabbitConsumersReady = false
+			broker.MarkUnavailable(err)
 			logger.Error("failed to start RabbitMQ result consumer", err, "component", "startup", "operation", "rabbit_consumers_start", "queue", cfg.RabbitMQ.ResultQueue)
 		} else {
 			s.ResultConsumer = consumer
 			logger.Info("rabbit result consumer started", "component", "startup", "operation", "rabbit_consumers_start", "queue", cfg.RabbitMQ.ResultQueue)
+		}
+		if rabbitConsumersReady {
+			broker.MarkReady()
 		}
 	} else {
 		logger.Warn("rabbit consumers skipped", "component", "startup", "operation", "rabbit_consumers_start", "reason", "producer_not_configured")

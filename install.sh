@@ -78,6 +78,12 @@ KEY_FILE=/opt/corvin-ui/cert/key.pem
 CA_FILE=/opt/corvin-ui/cert/ca.pem
 BASE_URL=http://127.0.0.1:8080
 CORVIN_UI_ENV_FILE=${ENV_FILE}
+
+PANEL_UPDATE_ENABLED=true
+PANEL_UPDATE_REPOSITORY=${REPO}
+PANEL_UPDATE_VERSION_FILE=${INSTALL_DIR}/VERSION
+PANEL_UPDATE_WRAPPER=/usr/bin/${APP_NAME}
+PANEL_LOG_FILE=${LOG_PATH}/vpnpanel.log
 EOF
 
   chmod 600 "${ENV_FILE}"
@@ -116,6 +122,21 @@ ensure_mobile_env() {
   fi
 }
 
+ensure_panel_update_env() {
+  if ! grep -q '^PANEL_UPDATE_ENABLED=' "${ENV_FILE}"; then
+    {
+      echo
+      echo "PANEL_UPDATE_ENABLED=true"
+      echo "PANEL_UPDATE_REPOSITORY=${REPO}"
+      echo "PANEL_UPDATE_VERSION_FILE=${INSTALL_DIR}/VERSION"
+      echo "PANEL_UPDATE_WRAPPER=/usr/bin/${APP_NAME}"
+      echo "PANEL_LOG_FILE=${LOG_PATH}/vpnpanel.log"
+    } >> "${ENV_FILE}"
+    chmod 600 "${ENV_FILE}"
+    echo "Added panel update defaults to existing config"
+  fi
+}
+
 write_service_file() {
   cat > "${SERVICE_FILE}" <<EOF
 [Unit]
@@ -150,6 +171,7 @@ mkdir -p "${LOG_PATH}"
 mkdir -p "${INSTALL_DIR}"
 create_env_file
 ensure_mobile_env
+ensure_panel_update_env
 
 if [ "${VERSION}" = "latest" ]; then
   VERSION=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | cut -d '"' -f4)

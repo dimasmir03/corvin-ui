@@ -1,0 +1,74 @@
+{{define "content"}}
+<div id="logs-app">
+   <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+         <h1 class="mb-1">Panel logs</h1>
+         <p class="text-muted mb-0">Последние строки основного лога corvin-ui.</p>
+      </div>
+      <button class="btn btn-primary" @click="loadLogs" :disabled="loading">
+         <i class="bi bi-arrow-clockwise me-1"></i> Обновить
+      </button>
+   </div>
+
+   <div class="card">
+      <div class="card-header d-flex align-items-center gap-3">
+         <label class="mb-0">Строк:</label>
+         <select class="form-select form-select-sm" style="width: 110px" v-model.number="lineCount" @change="loadLogs">
+            <option :value="100">100</option>
+            <option :value="300">300</option>
+            <option :value="500">500</option>
+            <option :value="1000">1000</option>
+         </select>
+         <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="autoRefresh" v-model="autoRefresh">
+            <label class="form-check-label" for="autoRefresh">Автообновление</label>
+         </div>
+         <span class="text-muted ms-auto" v-if="updatedAt">[[ updatedAt ]]</span>
+      </div>
+      <div class="card-body p-0">
+         <div v-if="error" class="alert alert-danger m-3">[[ error ]]</div>
+         <pre class="m-0 p-3 bg-dark text-light" style="min-height: 65vh; max-height: 75vh; overflow: auto; white-space: pre-wrap;">[[ logs ]]</pre>
+      </div>
+   </div>
+</div>
+
+<script>
+new Vue({
+   el: "#logs-app",
+   delimiters: ["[[", "]]"],
+   data: {
+      logs: "",
+      error: "",
+      loading: false,
+      lineCount: 300,
+      autoRefresh: true,
+      updatedAt: "",
+      timer: null
+   },
+   mounted() {
+      this.loadLogs();
+      this.timer = setInterval(() => {
+         if (this.autoRefresh) this.loadLogs();
+      }, 5000);
+   },
+   beforeDestroy() {
+      clearInterval(this.timer);
+   },
+   methods: {
+      async loadLogs() {
+         this.loading = true;
+         try {
+            const response = await axios.get("/api/system/logs", { params: { lines: this.lineCount } });
+            this.logs = response.data.logs || "";
+            this.updatedAt = new Date(response.data.updated_at).toLocaleString();
+            this.error = "";
+         } catch (error) {
+            this.error = error.response?.data?.error || error.message;
+         } finally {
+            this.loading = false;
+         }
+      }
+   }
+});
+</script>
+{{end}}

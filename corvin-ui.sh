@@ -140,6 +140,12 @@ KEY_FILE=/opt/corvin-ui/cert/key.pem
 CA_FILE=/opt/corvin-ui/cert/ca.pem
 BASE_URL=http://127.0.0.1:8080
 CORVIN_UI_ENV_FILE=${ENV_FILE}
+
+PANEL_UPDATE_ENABLED=true
+PANEL_UPDATE_REPOSITORY=${REPO}
+PANEL_UPDATE_VERSION_FILE=${VERSION_FILE}
+PANEL_UPDATE_WRAPPER=/usr/bin/${SERVICE_NAME}
+PANEL_LOG_FILE=${LOG_FILE}
 EOF
     chmod 600 "${ENV_FILE}"
     ok "initialized: ${ENV_FILE}"
@@ -163,6 +169,22 @@ ensure_mobile_env() {
         } >> "${ENV_FILE}"
         chmod 600 "${ENV_FILE}"
         warn "added disabled Mobile API defaults; configure and enable them when ready"
+    fi
+}
+
+ensure_panel_update_env() {
+    [[ -f "${ENV_FILE}" ]] || return 0
+    if ! grep -q '^PANEL_UPDATE_ENABLED=' "${ENV_FILE}"; then
+        {
+            echo
+            echo "PANEL_UPDATE_ENABLED=true"
+            echo "PANEL_UPDATE_REPOSITORY=${REPO}"
+            echo "PANEL_UPDATE_VERSION_FILE=${VERSION_FILE}"
+            echo "PANEL_UPDATE_WRAPPER=/usr/bin/${SERVICE_NAME}"
+            echo "PANEL_LOG_FILE=${LOG_FILE}"
+        } >> "${ENV_FILE}"
+        chmod 600 "${ENV_FILE}"
+        warn "added panel update defaults"
     fi
 }
 
@@ -254,6 +276,7 @@ cmd_upgrade() {
     need_root
     [[ -f "${ENV_FILE}" ]] || { fail "env file missing: ${ENV_FILE}"; exit 1; }
 	ensure_mobile_env
+	ensure_panel_update_env
     local requested="${1:-latest}" version arch temp_dir archive checksum staging current rollback was_active=0
     version=$(resolve_release_version "${requested}")
     [[ -n "${version}" ]] || { fail "could not resolve release version"; exit 1; }
