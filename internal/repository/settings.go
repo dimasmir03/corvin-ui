@@ -26,6 +26,18 @@ func (r *SettingsRepo) GetAll() ([]models.Settings, error) {
 	return settings, nil
 }
 
+func (r *SettingsRepo) GetMap() (map[string]string, error) {
+	settings, err := r.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(settings))
+	for _, setting := range settings {
+		result[setting.Key] = setting.Value
+	}
+	return result, nil
+}
+
 // Получение значения по ключу
 func (r *SettingsRepo) GetByKey(key string) (string, error) {
 	var s models.Settings
@@ -67,6 +79,17 @@ func (r *SettingsRepo) Set(key, value string) error {
 
 	s.Value = value
 	return r.db.Save(&s).Error
+}
+
+func (r *SettingsRepo) Delete(keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	return r.db.Where("key IN ?", keys).Delete(&models.Settings{}).Error
+}
+
+func (r *SettingsRepo) DeleteAll() error {
+	return r.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.Settings{}).Error
 }
 
 // Массовое обновление ключей

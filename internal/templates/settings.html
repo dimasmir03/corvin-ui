@@ -1,52 +1,102 @@
 {{define "content"}}
 <div id="settings-app">
-   <div class="d-flex justify-content-between align-items-center mb-3">
+   <div class="d-flex justify-content-between align-items-start mb-3">
       <div>
-         <h1 class="mb-1">System settings</h1>
-         <p class="text-muted mb-0">Состояние сервисов и безопасное обновление панели.</p>
+         <h1 class="mb-1">Settings</h1>
+         <p class="text-muted mb-0">Настройки из БД переопределяют env. Reset удаляет override и возвращает значение из env.</p>
       </div>
-      <button class="btn btn-outline-secondary" @click="refreshAll" :disabled="loading">
-         <i class="bi bi-arrow-clockwise me-1"></i> Обновить статусы
-      </button>
+      <div class="d-flex gap-2">
+         <button class="btn btn-outline-danger" @click="resetAll" :disabled="busy">Сбросить overrides</button>
+         <button class="btn btn-warning" @click="restartPanel" :disabled="busy || !hasPending">
+            <i class="bi bi-arrow-repeat me-1"></i> Перезапустить панель
+         </button>
+      </div>
    </div>
+
+   <div v-if="!dbSettingsEnabled" class="alert alert-warning">
+      Overrides отключены через <code>DB_SETTINGS_ENABLED=false</code>. Панель использует только env.
+   </div>
+   <div v-if="globalError" class="alert alert-danger"><strong>Ошибка overrides:</strong> [[ globalError ]]</div>
    <div v-if="message" class="alert" :class="messageType === 'success' ? 'alert-success' : 'alert-danger'">[[ message ]]</div>
+
+   <div class="mb-4">
+      <details class="card mb-2" v-for="(items, group, index) in groupedSettings" :key="group" :open="index === 0">
+         <summary class="card-header" style="cursor:pointer">
+            <strong>
+               [[ group ]]
+               <span class="badge text-bg-secondary ms-2">[[ items.length ]]</span>
+            </strong>
+         </summary>
+         <div>
+            <div class="p-0">
+               <div class="table-responsive">
+                  <table class="table table-hover align-middle mb-0">
+                     <thead><tr><th style="min-width:220px">Параметр</th><th style="min-width:320px">Значение</th><th>Источник</th><th style="width:260px"></th></tr></thead>
+                     <tbody>
+                        <tr v-for="item in items" :key="item.key">
+                           <td>
+                              <div class="fw-semibold">[[ item.label ]]</div>
+                              <code class="small">[[ item.key ]]</code>
+                              <div class="text-muted small" v-if="item.description">[[ item.description ]]</div>
+                              <div class="text-danger small" v-if="item.error">[[ item.error ]]</div>
+                           </td>
+                           <td>
+                              <select v-if="item.editable && item.type === 'boolean'" class="form-select form-select-sm" v-model="drafts[item.key]">
+                                 <option value="true">true</option><option value="false">false</option>
+                              </select>
+                              <input v-else-if="item.editable" class="form-control form-control-sm"
+                                 :type="item.secret ? 'password' : (item.type === 'number' ? 'number' : 'text')"
+                                 v-model="drafts[item.key]"
+                                 :placeholder="item.secret ? 'Введите новое значение' : ''">
+                              <div v-else class="form-control form-control-sm bg-body-secondary text-truncate">[[ item.value || "—" ]]</div>
+                              <div v-if="item.pending_restart" class="text-warning small mt-1">Сохранено, требуется перезапуск</div>
+                           </td>
+                           <td>
+                              <span class="badge" :class="item.source === 'database' ? 'text-bg-primary' : 'text-bg-secondary'">[[ item.source ]]</span>
+                              <span v-if="item.overridden && item.source !== 'database'" class="badge text-bg-warning ms-1">ignored DB</span>
+                           </td>
+                           <td>
+                              <div class="d-flex gap-1 justify-content-end">
+                                 <button class="btn btn-sm btn-outline-secondary" @click="copySetting(item)" title="Копировать">
+                                    <i class="bi bi-copy"></i>
+                                 </button>
+                                 <button v-if="item.editable" class="btn btn-sm btn-primary" @click="saveSetting(item)"
+                                    :disabled="busy || (item.secret && !drafts[item.key])">Сохранить</button>
+                                 <button v-if="item.editable && item.overridden" class="btn btn-sm btn-outline-danger"
+                                    @click="resetSetting(item)" :disabled="busy">Reset</button>
+                              </div>
+                           </td>
+                        </tr>
+                     </tbody>
+                  </table>
+               </div>
+            </div>
+         </div>
+      </details>
+   </div>
+
    <div class="row g-3">
       <div class="col-lg-6">
          <div class="card h-100">
-            <div class="card-header d-flex justify-content-between align-items-center">
-               <strong>RabbitMQ</strong>
-               <span class="badge" :class="rabbit.ready ? 'text-bg-success' : 'text-bg-danger'">[[ rabbit.ready ? "Подключено" : "Ошибка" ]]</span>
-            </div>
+            <div class="card-header d-flex justify-content-between"><strong>RabbitMQ</strong><span class="badge" :class="rabbit.ready ? 'text-bg-success' : 'text-bg-danger'">[[ rabbit.ready ? "Подключено" : "Ошибка" ]]</span></div>
             <div class="card-body">
-               <dl class="row mb-0">
-                  <dt class="col-sm-4">Адрес</dt><dd class="col-sm-8"><code>[[ rabbit.host || "не задан" ]]</code></dd>
-                  <dt class="col-sm-4">Очередь результатов</dt><dd class="col-sm-8"><code>[[ rabbit.result_queue || "—" ]]</code></dd>
-                  <dt class="col-sm-4">Очередь событий</dt><dd class="col-sm-8"><code>[[ rabbit.events_queue || "—" ]]</code></dd>
-                  <dt class="col-sm-4">Последняя проверка</dt><dd class="col-sm-8">[[ formatDate(rabbit.updated_at) ]]</dd>
-               </dl>
-               <div v-if="rabbit.error" class="alert alert-danger mt-3 mb-0"><strong>Причина:</strong> [[ rabbit.error ]]</div>
+               <div><strong>Адрес:</strong> <code>[[ rabbit.host || "не задан" ]]</code></div>
+               <div><strong>Result queue:</strong> <code>[[ rabbit.result_queue || "—" ]]</code></div>
+               <div><strong>Events queue:</strong> <code>[[ rabbit.events_queue || "—" ]]</code></div>
+               <div v-if="rabbit.error" class="alert alert-danger mt-3 mb-0">[[ rabbit.error ]]</div>
             </div>
          </div>
       </div>
       <div class="col-lg-6">
          <div class="card h-100">
-            <div class="card-header d-flex justify-content-between align-items-center">
-               <strong>Обновление панели</strong>
-               <span v-if="update.update_available" class="badge text-bg-warning">Доступно</span>
-               <span v-else class="badge text-bg-success">Актуально</span>
-            </div>
+            <div class="card-header d-flex justify-content-between"><strong>Обновление</strong><span v-if="update.update_available" class="badge text-bg-warning">Доступно</span><span v-else class="badge text-bg-success">Актуально</span></div>
             <div class="card-body">
-               <dl class="row">
-                  <dt class="col-sm-5">Установлено</dt><dd class="col-sm-7"><code>[[ update.current_version || "неизвестно" ]]</code></dd>
-                  <dt class="col-sm-5">Последний релиз</dt>
-                  <dd class="col-sm-7"><a v-if="update.release_url" :href="update.release_url" target="_blank" rel="noopener">[[ update.latest_version ]]</a><code v-else>[[ update.latest_version || "не проверено" ]]</code></dd>
-                  <dt class="col-sm-5">Проверено</dt><dd class="col-sm-7">[[ formatDate(update.checked_at) ]]</dd>
-               </dl>
-               <div v-if="update.error" class="alert alert-warning">[[ update.error ]]</div>
-               <p class="text-muted small">Проверяются стабильные релизы той же основной версии. Штатный <code>corvin-ui upgrade</code> делает backup БД, проверяет checksum и откатывает бинарник при ошибке readiness-check.</p>
-               <div class="d-flex gap-2">
-                  <button class="btn btn-outline-primary" @click="checkUpdate" :disabled="checking">Проверить обновление</button>
-                  <button class="btn btn-primary" @click="startUpdate" :disabled="updating || !update.update_available || update.scheduled">[[ update.scheduled ? "Обновление запущено" : "Установить обновление" ]]</button>
+               <div><strong>Установлено:</strong> <code>[[ update.current_version || "неизвестно" ]]</code></div>
+               <div><strong>Последний релиз:</strong> <code>[[ update.latest_version || "не проверено" ]]</code></div>
+               <div v-if="update.error" class="alert alert-warning mt-3">[[ update.error ]]</div>
+               <div class="d-flex gap-2 mt-3">
+                  <button class="btn btn-outline-primary" @click="checkUpdate" :disabled="busy">Проверить</button>
+                  <button class="btn btn-primary" @click="startUpdate" :disabled="busy || !update.update_available || update.scheduled">Установить</button>
                </div>
             </div>
          </div>
@@ -57,49 +107,109 @@
 new Vue({
    el: "#settings-app",
    delimiters: ["[[", "]]"],
-   data: { rabbit: {}, update: {}, loading: false, checking: false, updating: false, message: "", messageType: "success" },
+   data: { settings: [], drafts: {}, dbSettingsEnabled: true, settingsErrors: {}, rabbit: {}, update: {}, busy: false, message: "", messageType: "success" },
+   computed: {
+      groupedSettings() {
+         return this.settings.reduce((groups, item) => {
+            if (!groups[item.group]) groups[item.group] = [];
+            groups[item.group].push(item);
+            return groups;
+         }, {});
+      },
+      hasPending() { return this.settings.some(item => item.pending_restart); },
+      globalError() { return this.settingsErrors._global || ""; }
+   },
    mounted() { this.refreshAll(); },
    methods: {
-      formatDate(value) { return value ? new Date(value).toLocaleString() : "—"; },
       errorText(error) {
-         if (error.response && error.response.data) return error.response.data.error || error.response.data.Error || error.message;
+         if (error.response && error.response.data) return error.response.data.error || error.message;
          return error.message;
       },
       async refreshAll() {
-         this.loading = true;
-         await Promise.all([this.loadStatus(), this.checkUpdate()]);
-         this.loading = false;
+         this.busy = true;
+         await Promise.all([this.loadSettings(), this.loadStatus(), this.checkUpdate()]);
+         this.busy = false;
+      },
+      async loadSettings() {
+         try {
+            const response = await axios.get("/api/system/settings");
+            this.settings = response.data.settings || [];
+            this.dbSettingsEnabled = response.data.db_settings_enabled;
+            this.settingsErrors = response.data.errors || {};
+            const drafts = {};
+            this.settings.forEach(item => { drafts[item.key] = item.secret ? "" : item.value; });
+            this.drafts = drafts;
+         } catch (error) { this.showError(error); }
       },
       async loadStatus() {
+         try { const response = await axios.get("/api/system/status"); this.rabbit = response.data.rabbitmq || {}; }
+         catch (error) { this.showError(error); }
+      },
+      async saveSetting(item) {
+         this.busy = true;
          try {
-            const response = await axios.get("/api/system/status");
-            this.rabbit = response.data.rabbitmq || {};
-         } catch (error) {
-            this.message = this.errorText(error); this.messageType = "error";
-         }
+            await axios.put("/api/system/settings/" + encodeURIComponent(item.key), {value: this.drafts[item.key]});
+            this.message = item.key + " сохранён. Перезапустите панель для применения."; this.messageType = "success";
+            await this.loadSettings();
+         } catch (error) { this.showError(error); }
+         finally { this.busy = false; }
+      },
+      async resetSetting(item) {
+         if (!confirm("Удалить override " + item.key + " и вернуться к env?")) return;
+         this.busy = true;
+         try {
+            await axios.delete("/api/system/settings/" + encodeURIComponent(item.key));
+            this.message = item.key + " сброшен к env."; this.messageType = "success";
+            await this.loadSettings();
+         } catch (error) { this.showError(error); }
+         finally { this.busy = false; }
+      },
+      async resetAll() {
+         if (!confirm("Удалить ВСЕ overrides из БД и использовать env?")) return;
+         this.busy = true;
+         try {
+            await axios.delete("/api/system/settings");
+            this.message = "Все overrides удалены. Требуется перезапуск."; this.messageType = "success";
+            await this.loadSettings();
+         } catch (error) { this.showError(error); }
+         finally { this.busy = false; }
+      },
+      async copySetting(item) {
+         try {
+            let value = item.value;
+            if (item.secret) {
+               const response = await axios.post("/api/system/settings/" + encodeURIComponent(item.key) + "/reveal");
+               value = response.data.value;
+            }
+            await this.copyText(value || "");
+            this.message = item.key + " скопирован."; this.messageType = "success";
+         } catch (error) { this.showError(error); }
+      },
+      async copyText(value) {
+         if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(value);
+         const area = document.createElement("textarea"); area.value = value; area.style.position = "fixed"; area.style.opacity = "0";
+         document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+      },
+      async restartPanel() {
+         if (!confirm("Перезапустить corvin-ui сейчас? Соединение с панелью временно пропадёт.")) return;
+         this.busy = true;
+         try {
+            await axios.post("/api/system/restart");
+            this.message = "Перезапуск запланирован. Обновите страницу через несколько секунд."; this.messageType = "success";
+         } catch (error) { this.showError(error); this.busy = false; }
       },
       async checkUpdate() {
-         this.checking = true;
-         try {
-            const response = await axios.get("/api/system/update");
-            this.update = response.data;
-         } catch (error) {
-            if (error.response && error.response.data) this.update = error.response.data;
-            this.message = this.errorText(error); this.messageType = "error";
-         } finally { this.checking = false; }
+         try { const response = await axios.get("/api/system/update"); this.update = response.data; }
+         catch (error) { if (error.response && error.response.data) this.update = error.response.data; }
       },
       async startUpdate() {
-         if (!confirm("Создать backup БД и установить " + this.update.latest_version + "? Панель перезапустится.")) return;
-         this.updating = true;
-         try {
-            const response = await axios.post("/api/system/update");
-            this.update = response.data;
-            this.message = "Обновление запущено. Панель перезапустится; ход выполнения виден на странице Logs.";
-            this.messageType = "success";
-         } catch (error) {
-            this.message = this.errorText(error); this.messageType = "error";
-         } finally { this.updating = false; }
-      }
+         if (!confirm("Создать backup БД и установить " + this.update.latest_version + "?")) return;
+         this.busy = true;
+         try { const response = await axios.post("/api/system/update"); this.update = response.data; this.message = "Обновление запущено."; this.messageType = "success"; }
+         catch (error) { this.showError(error); }
+         finally { this.busy = false; }
+      },
+      showError(error) { this.message = this.errorText(error); this.messageType = "error"; }
    }
 });
 </script>

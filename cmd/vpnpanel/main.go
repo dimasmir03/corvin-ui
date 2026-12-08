@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strings"
 
 	"vpnpanel/internal/app"
 	"vpnpanel/internal/audit"
@@ -42,24 +43,36 @@ func main() {
 
 	settingsRepo := repository.NewSettingsRepo(db.DB)
 
-	if err := InitDefaultSettings(settingsRepo, cfg); err != nil {
-		logger.Fatalf("Failed to initialize default settings: %v", err)
-	}
-
 	// CLI mode
 	if len(os.Args) > 1 {
 		runCLI(os.Args[1:])
 		return
 	}
 
+	envCfg := cfg
+	if cfg.DBSettingsEnabled {
+		overrides, loadErr := settingsRepo.GetMap()
+		if loadErr != nil {
+			logger.Warn("database settings unavailable; using environment configuration", "component", "startup", "operation", "settings_load", "error", loadErr)
+		} else {
+			resolved, settingErrors := config.ApplySettingOverrides(cfg, overrides)
+			cfg = resolved
+			for key, message := range settingErrors {
+				logger.Warn("database setting ignored; using environment configuration", "component", "startup", "operation", "settings_load", "setting", key, "error", message)
+			}
+		}
+	} else {
+		logger.Warn("database settings disabled; using environment configuration", "component", "startup", "operation", "settings_load")
+	}
+
 	// RabbitMQ init
-	initRabbitMQ(cfg, settingsRepo)
+	initRabbitMQ(cfg)
 
 	logger.Info("rabbitmq initialization completed", "component", "startup", "operation", "rabbitmq_init", "rabbit_host", rabbitHostForLog(cfg.RabbitMQ.URL), "producer_ready", broker.GlobalProducer != nil && broker.GlobalProducer.IsReady())
 
 	logger.Info("application server init started", "component", "startup", "operation", "server_init", "telegram_enabled", cfg.Telegram.Enabled)
 	// Server init
-	server, err := app.NewServer(cfg)
+	server, err := app.NewServer(cfg, envCfg)
 	if err != nil {
 		logger.Fatalf("Failed to initialize server: %v", err)
 	}
@@ -98,37 +111,17 @@ func initLogPath() string {
 	return "/var/log/corvin-ui/"
 }
 
-func initRabbitMQ(cfg config.Config, settings *repository.SettingsRepo) {
-	keys := []string{
-		"amqp_url",
-		"amqp_exchange_complaints",
-		"amqp_exchange_users",
-		"amqp_exchange_commands",
-		"cert_file",
-		"key_file",
-		"ca_file",
-	}
-
-	values, err := settings.GetKeys(keys...)
-	if err != nil {
-		logger.Fatalf("Failed to get settings: %v", err)
-	}
-
-	amqpURL, amqpSource := envFirst(cfg.RabbitMQ.URL, values["amqp_url"])
-	certFile := envSettingsFallback("CERT_FILE", cfg.Defaults.CertFile, values["cert_file"])
-	keyFile := envSettingsFallback("KEY_FILE", cfg.Defaults.KeyFile, values["key_file"])
-	caFile := envSettingsFallback("CA_FILE", cfg.Defaults.CAFile, values["ca_file"])
-
-	logAMQPConfig(amqpSource, amqpURL)
+func initRabbitMQ(cfg config.Config) {
+	logAMQPConfig("effective_config", cfg.RabbitMQ.URL)
 
 	p, err := broker.NewProducer(
-		amqpURL,
-		fallback(values["amqp_exchange_complaints"], cfg.Defaults.AMQPExchangeComplaints),
-		fallback(values["amqp_exchange_users"], cfg.Defaults.AMQPExchangeUsers),
-		fallback(values["amqp_exchange_commands"], cfg.Defaults.AMQPExchangeCommands),
-		certFile,
-		keyFile,
-		caFile,
+		cfg.RabbitMQ.URL,
+		cfg.Defaults.AMQPExchangeComplaints,
+		cfg.Defaults.AMQPExchangeUsers,
+		cfg.Defaults.AMQPExchangeCommands,
+		cfg.Defaults.CertFile,
+		cfg.Defaults.KeyFile,
+		cfg.Defaults.CAFile,
 	)
 
 	if err != nil {
@@ -140,30 +133,6 @@ func initRabbitMQ(cfg config.Config, settings *repository.SettingsRepo) {
 
 	broker.GlobalProducer = p
 	broker.MarkReady()
-}
-
-func envFirst(envValue, settingsValue string) (string, string) {
-	if envValue != "" {
-		return envValue, "env"
-	}
-	return settingsValue, "settings"
-}
-
-func fallback(value, fallbackValue string) string {
-	if value != "" {
-		return value
-	}
-	return fallbackValue
-}
-
-func envSettingsFallback(envKey, defaultValue, settingsValue string) string {
-	if value, ok := os.LookupEnv(envKey); ok && value != "" {
-		return value
-	}
-	if settingsValue != "" {
-		return settingsValue
-	}
-	return defaultValue
 }
 
 func rabbitHostForLog(rawURL string) string {
@@ -196,20 +165,6 @@ func logAMQPConfig(source, rawURL string) {
 	)
 }
 
-func InitDefaultSettings(repo *repository.SettingsRepo, cfg config.Config) error {
-	defaults := cfg.DefaultSettings()
-	for key, value := range defaults {
-		_, err := repo.GetByKey(key)
-		if err != nil {
-			if err := repo.Set(key, value); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
-}
-
 func runCLI(args []string) {
 	switch args[0] {
 	case "settings":
@@ -221,7 +176,7 @@ func runCLI(args []string) {
 
 func handleSettingCLI(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: settings <list|show|update> [options]")
+		fmt.Println("Usage: settings <show|update|reset> [options]")
 		return
 	}
 
@@ -257,6 +212,30 @@ func handleSettingCLI(args []string) {
 		})
 
 		fmt.Println("Settings updated successfully")
+	case "reset":
+		if len(args) != 2 {
+			fmt.Println("Usage: settings reset <KEY|--all>")
+			return
+		}
+		if args[1] == "--all" {
+			if err := repo.DeleteAll(); err != nil {
+				fmt.Printf("Failed to reset settings: %v\n", err)
+				return
+			}
+			fmt.Println("All database setting overrides removed")
+			return
+		}
+		definition, ok := config.FindSettingDefinition(strings.ToUpper(args[1]))
+		if !ok {
+			fmt.Println("Unknown setting")
+			return
+		}
+		keys := append([]string{definition.Key}, definition.LegacyKeys...)
+		if err := repo.Delete(keys...); err != nil {
+			fmt.Printf("Failed to reset setting: %v\n", err)
+			return
+		}
+		fmt.Printf("Database override removed: %s\n", definition.Key)
 
 	default:
 		fmt.Println("Unknown settings CLI command. Available commands: show, update")

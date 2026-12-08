@@ -21,6 +21,7 @@ type Config struct {
 	Mobile                MobileConfig
 	Defaults              DefaultsConfig
 	Update                UpdateConfig
+	DBSettingsEnabled     bool
 	OnlineCollectInterval string
 }
 
@@ -174,6 +175,7 @@ func Load() (Config, error) {
 			WrapperPath: getEnv("PANEL_UPDATE_WRAPPER", "/usr/bin/corvin-ui"),
 			LogFile:     getEnv("PANEL_LOG_FILE", "/var/log/corvin-ui/vpnpanel.log"),
 		},
+		DBSettingsEnabled:     getEnvBool("DB_SETTINGS_ENABLED", true),
 		OnlineCollectInterval: getEnv("ONLINE_COLLECT_INTERVAL", "30s"),
 	}
 
@@ -225,24 +227,6 @@ func (c Config) Validate() error {
 	}
 
 	return nil
-}
-
-func (c Config) DefaultSettings() map[string]string {
-	return map[string]string{
-		"amqp_exchange_complaints": c.Defaults.AMQPExchangeComplaints,
-		"amqp_exchange_users":      c.Defaults.AMQPExchangeUsers,
-		"amqp_exchange_commands":   c.Defaults.AMQPExchangeCommands,
-		"minio_access_key":         c.MinIO.AccessKey,
-		"minio_bucket":             c.MinIO.Bucket,
-		"minio_endpoint":           c.MinIO.Endpoint,
-		"minio_ssl":                strconv.FormatBool(c.MinIO.UseSSL),
-		"minio_region":             c.MinIO.Region,
-		"db_host":                  c.DB.Host,
-		"db_port":                  strconv.Itoa(c.DB.Port),
-		"db_user":                  c.DB.User,
-		"db_name":                  c.DB.Name,
-		"db_ssl_mode":              c.DB.SSLMode,
-	}
 }
 
 func isLoopbackAddr(addr string) bool {

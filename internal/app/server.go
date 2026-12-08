@@ -50,7 +50,11 @@ type Server struct {
 	Config config.Config
 }
 
-func NewServer(cfg config.Config) (*Server, error) {
+func NewServer(cfg config.Config, environmentConfig ...config.Config) (*Server, error) {
+	envCfg := cfg
+	if len(environmentConfig) > 0 {
+		envCfg = environmentConfig[0]
+	}
 	serverService := repository.NewServerRepo(db.DB)
 
 	minioClient, err := storage.NewMinioClient(
@@ -129,7 +133,7 @@ func NewServer(cfg config.Config) (*Server, error) {
 		MediaController:      handlers.NewMediaController(storageRepo),
 		NodesController:      handlers.NewNodesController(nodeService),
 		MobileController:     handlers.NewMobileController(mobileService),
-		SystemController:     handlers.NewSystemController(cfg),
+		SystemController:     handlers.NewSystemController(envCfg, cfg, repository.NewSettingsRepo(db.DB), auditLogger),
 
 		telegramBot:      tgBot,
 		telegramNotifier: tgNotifier,

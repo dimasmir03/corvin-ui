@@ -32,6 +32,7 @@ create_env_file() {
   cat > "${ENV_FILE}" <<EOF
 HTTP_ADDR=127.0.0.1:8080
 AUTH_MODE=none
+DB_SETTINGS_ENABLED=true
 ONLINE_COLLECT_INTERVAL=30s
 
 DB_HOST=127.0.0.1
@@ -71,7 +72,16 @@ MOBILE_TELEGRAM_BOT_USERNAME=
 MOBILE_PUBLIC_BASE_URL=
 MOBILE_CONNECTIVITY_CHECK_URL=
 MOBILE_MIN_APP_VERSION=1.0.0
+MOBILE_PAYMENTS_URL=
+MOBILE_SUPPORT_URL=
+MOBILE_PRIVACY_URL=
 MOBILE_TRUSTED_PROXIES=
+
+TELEGRAM_ENABLED=false
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_ADMIN_IDS=
+TELEGRAM_MAINTENANCE_ENABLED=false
+TELEGRAM_PROXY_URL=
 
 CERT_FILE=/opt/corvin-ui/cert/cert.pem
 KEY_FILE=/opt/corvin-ui/cert/key.pem
@@ -115,6 +125,9 @@ ensure_mobile_env() {
       echo "MOBILE_PUBLIC_BASE_URL="
       echo "MOBILE_CONNECTIVITY_CHECK_URL="
       echo "MOBILE_MIN_APP_VERSION=1.0.0"
+      echo "MOBILE_PAYMENTS_URL="
+      echo "MOBILE_SUPPORT_URL="
+      echo "MOBILE_PRIVACY_URL="
       echo "MOBILE_TRUSTED_PROXIES="
     } >> "${ENV_FILE}"
     chmod 600 "${ENV_FILE}"
@@ -134,6 +147,10 @@ ensure_panel_update_env() {
     } >> "${ENV_FILE}"
     chmod 600 "${ENV_FILE}"
     echo "Added panel update defaults to existing config"
+  fi
+  if ! grep -q '^DB_SETTINGS_ENABLED=' "${ENV_FILE}"; then
+    echo "DB_SETTINGS_ENABLED=true" >> "${ENV_FILE}"
+    chmod 600 "${ENV_FILE}"
   fi
 }
 
