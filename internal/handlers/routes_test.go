@@ -22,7 +22,7 @@ func TestPanelSystemPagesRender(t *testing.T) {
 	r := gin.New()
 	NewPanelController().Register(r.Group("/panel"))
 
-	for _, path := range []string{"/panel/settings", "/panel/logs"} {
+	for _, path := range []string{"/panel/mobile", "/panel/settings", "/panel/logs"} {
 		recorder := httptest.NewRecorder()
 		r.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK {

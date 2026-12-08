@@ -30,36 +30,6 @@
    <div v-if="notice" class="alert alert-info py-2">[[ notice ]]</div>
    <div v-if="error" class="alert alert-danger py-2">[[ error ]]</div>
 
-   <div class="card mb-3">
-      <div class="card-header"><h2 class="h5 mb-0">Основное подключение Auto</h2></div>
-      <div class="card-body">
-         <div class="row g-3 align-items-end">
-            <div class="col-md-4">
-               <label class="form-label">Режим</label>
-               <select class="form-select" v-model="autoRouting.auto_mode">
-                  <option value="pinned">Pinned — основной выбран вручную</option>
-                  <option value="automatic">Automatic — backend выбирает лучший</option>
-               </select>
-            </div>
-            <div class="col-md-5" v-if="autoRouting.auto_mode === 'pinned'">
-               <label class="form-label">Основной сервер</label>
-               <select class="form-select" v-model="autoRouting.auto_server_id">
-                  <option value="">Выберите сервер</option>
-                  <option v-for="node in nodes.filter(item => item.enabled && !item.archived_at)" :key="serverID(node)" :value="serverID(node)">
-                     [[ node.display_name || serverID(node) ]] ([[ serverID(node) ]])
-                  </option>
-               </select>
-            </div>
-            <div class="col-md-5 text-muted small" v-else>
-               Backend выбирает самый здоровый разрешённый пользователю сервер. Конкретный сервер, выбранный в приложении, этим режимом не переопределяется.
-            </div>
-            <div class="col-md-3 d-grid">
-               <button type="button" class="btn btn-primary" @click="saveAutoRouting">Сохранить Auto</button>
-            </div>
-         </div>
-      </div>
-   </div>
-
    <div class="info-box">
       <div class="info-box-content">
          <span class="info-box-text">Всего онлайна по snapshots</span>
@@ -209,7 +179,6 @@
             refreshing: {},
             expanded: {},
             connectionExpanded: {},
-            autoRouting: { auto_mode: "automatic", auto_server_id: "" },
             notice: "",
             error: "",
             groupFilter: "all",
@@ -268,12 +237,8 @@
          },
          async loadAll() {
             try {
-               const [nodesResponse, routingResponse] = await Promise.all([
-                  axios.get("/api/nodes"),
-                  axios.get("/api/vpn/auto-routing"),
-               ]);
+               const nodesResponse = await axios.get("/api/nodes");
                   this.nodes = nodesResponse.data.obj || [];
-                  this.autoRouting = routingResponse.data.obj || { auto_mode: "automatic", auto_server_id: "" };
                   this.error = "";
             } catch (error) {
                this.error = String(error);
@@ -287,21 +252,6 @@
          },
          toggleConnection(serverID) {
             this.$set(this.connectionExpanded, serverID, !this.connectionExpanded[serverID]);
-         },
-         async saveAutoRouting() {
-            this.notice = "";
-            this.error = "";
-            try {
-               const payload = {
-                  auto_mode: this.autoRouting.auto_mode,
-                  auto_server_id: this.autoRouting.auto_mode === "pinned" ? this.autoRouting.auto_server_id : "",
-               };
-               const response = await axios.put("/api/vpn/auto-routing", payload);
-               this.autoRouting = response.data.obj;
-               this.notice = "Настройка Auto сохранена";
-            } catch (error) {
-               this.error = error.response?.data?.msg || String(error);
-            }
          },
          async saveConnection(node) {
             const id = this.serverID(node);

@@ -49,7 +49,8 @@
       <div class="app-wrapper">
          <aside class="app-sidebar bg-dark text-white">
             <div class="p-3">
-               <h4 class="text-center mb-4">VPN Panel</h4>
+               <h4 class="text-center mb-1">VPN Panel</h4>
+               <div id="panel-version" class="text-center text-white-50 small mb-3">v…</div>
                <ul class="nav flex-column">
                   <li class="nav-item">
                      <a href="/panel" class="nav-link text-white">
@@ -70,6 +71,11 @@
                   <li class="nav-item">
                      <a href="/panel/complaints" class="nav-link text-white">
                         <i class="bi bi-exclamation-triangle me-2"></i> Complaints
+                     </a>
+                  </li>
+                  <li class="nav-item">
+                     <a href="/panel/mobile" class="nav-link text-white">
+                        <i class="bi bi-phone me-2"></i> Mobile
                      </a>
                   </li>
                   <!-- settings -->
@@ -96,6 +102,15 @@
             {{template "content" .}}
          </div>
       </div>
+      <script>
+         axios.get("/api/system/version").then(function (response) {
+            const element = document.getElementById("panel-version");
+            if (element) element.textContent = response.data.version || "unknown";
+         }).catch(function () {
+            const element = document.getElementById("panel-version");
+            if (element) element.textContent = "unknown";
+         });
+      </script>
    </body>
 </html>
 {{end}}

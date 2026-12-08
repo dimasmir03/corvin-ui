@@ -18,6 +18,7 @@ import (
 	"vpnpanel/internal/config"
 	"vpnpanel/internal/repository"
 	"vpnpanel/internal/service"
+	appversion "vpnpanel/internal/version"
 
 	"github.com/gin-gonic/gin"
 )
@@ -54,6 +55,7 @@ func NewSystemController(envCfg, cfg config.Config, settingsRepo *repository.Set
 
 func (s *SystemController) Register(r *gin.RouterGroup) {
 	r.GET("/status", s.Status)
+	r.GET("/version", s.Version)
 	r.GET("/update", s.CheckUpdate)
 	r.POST("/update", s.StartUpdate)
 	r.GET("/logs", s.Logs)
@@ -63,6 +65,10 @@ func (s *SystemController) Register(r *gin.RouterGroup) {
 	r.DELETE("/settings", s.ResetAllSettings)
 	r.POST("/settings/:key/reveal", s.RevealSetting)
 	r.POST("/restart", s.Restart)
+}
+
+func (s *SystemController) Version(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"version": appversion.Installed(s.cfg.Update.VersionFile)})
 }
 
 type settingView struct {

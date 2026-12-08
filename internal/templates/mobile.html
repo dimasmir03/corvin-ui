@@ -1,0 +1,96 @@
+{{define "content"}}
+<div id="mobile-app">
+   <div class="mb-3">
+      <h1 class="mb-1">Mobile</h1>
+      <p class="text-muted mb-0">Настройки и состояние мобильного приложения Corvin.</p>
+   </div>
+
+   <div v-if="notice" class="alert alert-success">[[ notice ]]</div>
+   <div v-if="error" class="alert alert-danger">[[ error ]]</div>
+
+   <div class="card mb-3">
+      <div class="card-header"><h2 class="h5 mb-0">Основное подключение Auto</h2></div>
+      <div class="card-body">
+         <p class="text-muted">
+            Эта настройка действует только когда пользователь выбирает <strong>Auto</strong> в мобильном приложении.
+            Выбранный пользователем конкретный сервер она не переопределяет.
+         </p>
+         <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+               <label class="form-label">Режим подключения</label>
+               <select class="form-select" v-model="autoRouting.auto_mode">
+                  <option value="pinned">Pinned — основной сервер выбран вручную</option>
+                  <option value="automatic">Automatic — backend выбирает лучший</option>
+               </select>
+            </div>
+            <div class="col-md-5" v-if="autoRouting.auto_mode === 'pinned'">
+               <label class="form-label">Основной сервер</label>
+               <select class="form-select" v-model="autoRouting.auto_server_id">
+                  <option value="">Выберите сервер</option>
+                  <option v-for="node in availableNodes" :key="serverID(node)" :value="serverID(node)">
+                     [[ node.display_name || serverID(node) ]] ([[ serverID(node) ]])
+                  </option>
+               </select>
+            </div>
+            <div class="col-md-5 text-muted small" v-else>
+               Backend выбирает самый здоровый сервер из доступных конкретному пользователю.
+            </div>
+            <div class="col-md-3 d-grid">
+               <button type="button" class="btn btn-primary" @click="saveAutoRouting" :disabled="busy || !canSave">
+                  [[ busy ? "Сохранение…" : "Сохранить" ]]
+               </button>
+            </div>
+         </div>
+      </div>
+   </div>
+
+   <div class="card">
+      <div class="card-header"><h2 class="h5 mb-0">Информация мобильного приложения</h2></div>
+      <div class="card-body text-muted">
+         Здесь позже появятся устройства, активные сессии, версия приложения и другие мобильные настройки.
+      </div>
+   </div>
+</div>
+
+<script>
+new Vue({
+   el: "#mobile-app",
+   delimiters: ["[[", "]]"],
+   data: { nodes: [], autoRouting: { auto_mode: "automatic", auto_server_id: "" }, busy: false, notice: "", error: "" },
+   computed: {
+      availableNodes() { return this.nodes.filter(item => item.enabled && !item.archived_at); },
+      canSave() { return this.autoRouting.auto_mode !== "pinned" || Boolean(this.autoRouting.auto_server_id); }
+   },
+   mounted() { this.loadAll(); },
+   methods: {
+      serverID(node) { return node.server_id || node.node_id || "-"; },
+      async loadAll() {
+         this.busy = true;
+         try {
+            const [nodesResponse, routingResponse] = await Promise.all([
+               axios.get("/api/nodes"), axios.get("/api/vpn/auto-routing")
+            ]);
+            this.nodes = nodesResponse.data.obj || [];
+            this.autoRouting = routingResponse.data.obj || { auto_mode: "automatic", auto_server_id: "" };
+         } catch (error) {
+            this.error = error.response?.data?.msg || String(error);
+         } finally { this.busy = false; }
+      },
+      async saveAutoRouting() {
+         this.busy = true; this.notice = ""; this.error = "";
+         try {
+            const payload = {
+               auto_mode: this.autoRouting.auto_mode,
+               auto_server_id: this.autoRouting.auto_mode === "pinned" ? this.autoRouting.auto_server_id : ""
+            };
+            const response = await axios.put("/api/vpn/auto-routing", payload);
+            this.autoRouting = response.data.obj;
+            this.notice = "Режим подключения Auto сохранён.";
+         } catch (error) {
+            this.error = error.response?.data?.msg || String(error);
+         } finally { this.busy = false; }
+      }
+   }
+});
+</script>
+{{end}}
